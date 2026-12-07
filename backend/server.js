@@ -58,8 +58,6 @@ app.post("/score", async (req, res) => {
   }
 });
 
-app.listen(3000, () => console.log("Coach running on http://localhost:3000"));
-
 const IMPROVE_PROMPT = `You are an experienced MUN coach. You will receive a GSL speech and the chair's feedback on it. Rewrite the speech so it would score higher on Research, Analysis and Articulation.
 
 Rules:
@@ -110,3 +108,8 @@ app.post("/improve", async (req, res) => {
     res.status(500).json({ error: "Improving failed." });
   }
 });
+
+app.get("/", (req, res) => res.send("SpeechCoach API is running."));
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`Coach running on port ${PORT}`));
