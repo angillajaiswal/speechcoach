@@ -343,3 +343,59 @@ pre {
 .delta small {
   font-size: 1.2rem;
 }
+
+.occasion-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.chip {
+  font-family: "Fredoka", sans-serif;
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: #1d1d3b;
+  background: #ffffff;
+  border: 2px solid #1d1d3b;
+  border-radius: 999px;
+  padding: 6px 14px;
+  cursor: pointer;
+  transition: transform 0.1s, box-shadow 0.1s;
+}
+
+.chip:hover {
+  transform: translateY(-1px);
+}
+
+.chip.active {
+  background: #ffd93d;
+  box-shadow: 3px 3px 0 #1d1d3b;
+}
+
+.topic {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  font: inherit;
+  color: #1d1d3b;
+  background: #fffdf6;
+  border: 3px solid #1d1d3b;
+  border-radius: 14px;
+  outline: none;
+}
+
+.topic:focus {
+  border-color: #7c5cff;
+}
+
+.beta {
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  background: #efe9ff;
+  border: 2px dashed #7c5cff;
+  border-radius: 12px;
+}

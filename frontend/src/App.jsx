@@ -2,6 +2,14 @@ import { useState } from "react";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:3000";
 
+const OCCASIONS = [
+  { id: "mun", label: "MUN / GSL 🌍" },
+  { id: "assembly", label: "School assembly 🏫" },
+  { id: "independence", label: "Independence Day 🪁" },
+  { id: "debate", label: "Debate ⚔️" },
+  { id: "other", label: "Other ✨" },
+];
+
 const CRITERIA = [
   { key: "Research", emoji: "🔎", color: "var(--pink)" },
   { key: "Analysis", emoji: "🧠", color: "var(--yellow)" },
@@ -63,6 +71,8 @@ function friendly(e) {
 
 export default function App() {
   const [speech, setSpeech] = useState("");
+  const [occasion, setOccasion] = useState("mun");
+  const [topic, setTopic] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
@@ -81,7 +91,7 @@ export default function App() {
     setImproved(null);
     setImprovedResult(null);
     try {
-      const data = await post("/score", { speech });
+      const data = await post("/score", { speech, occasion, topic });
       setResult(parseFeedback(data.feedback));
     } catch (e) {
       setError(friendly(e));
@@ -95,7 +105,12 @@ export default function App() {
     setError("");
     setImprovedResult(null);
     try {
-      const data = await post("/improve", { speech, feedback: result.raw });
+      const data = await post("/improve", {
+        speech,
+        feedback: result.raw,
+        occasion,
+        topic,
+      });
       setImproved(parseImproved(data.improved));
     } catch (e) {
       setError(friendly(e));
@@ -108,7 +123,11 @@ export default function App() {
     setScoringImproved(true);
     setError("");
     try {
-      const data = await post("/score", { speech: improved.speech });
+      const data = await post("/score", {
+        speech: improved.speech,
+        occasion,
+        topic,
+      });
       setImprovedResult(parseFeedback(data.feedback));
     } catch (e) {
       setError(friendly(e));
@@ -132,12 +151,41 @@ export default function App() {
         <h1>
           Speech<span>Coach</span>
         </h1>
-        <p>Paste your GSL speech. Get scored like a chair. Level up.</p>
+        <p>Paste your speech. Get scored like a chair. Level up.</p>
       </header>
 
       <main className="grid">
         <section className="card editor">
           <h2>Your speech</h2>
+
+          <div className="occasion-row">
+            {OCCASIONS.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                className={"chip" + (occasion === o.id ? " active" : "")}
+                onClick={() => setOccasion(o.id)}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+
+          <input
+            className="topic"
+            value={topic}
+            maxLength={200}
+            onChange={(e) => setTopic(e.target.value)}
+            placeholder="Topic or audience (optional), e.g. Class 10 students"
+          />
+
+          {occasion !== "mun" && (
+            <p className="beta">
+              Beta: MUN scoring is based on a real chair's marksheet. Scoring
+              for other occasions is our best approximation.
+            </p>
+          )}
+
           <textarea
             value={speech}
             onChange={(e) => setSpeech(e.target.value)}
