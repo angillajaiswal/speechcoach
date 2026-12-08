@@ -1,8 +1,9 @@
 require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
-const { GoogleGenAI } = require("@google/genai");
+const crypto = require("crypto");
 const rateLimit = require("express-rate-limit");
+const { GoogleGenAI } = require("@google/genai");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -23,9 +24,33 @@ const limiter = rateLimit({
 app.use(["/score", "/improve"], limiter);
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+const cache = new Map();
 
-const COACH_PROMPT = `You are an experienced MUN chair scoring a General Speakers' List (GSL) speech.
+const OCCASIONS = {
+  mun: "Model UN General Speakers' List speech. Judge like a MUN chair: country policy, facts, treaties and resolutions, clear solutions and a formal diplomatic tone. Research means specific, verifiable evidence.",
+  assembly:
+    "School assembly speech to students and teachers. Judge on a clear message, relatable examples and stories, simple language and audience connection. Research means the strength of supporting examples, facts or anecdotes; personal stories and real examples earn high marks, and heavy statistics are not required. Analysis means the clarity and insight of the main message.",
+  independence:
+    "Independence Day speech for a general audience. Judge on emotional impact, historical accuracy, a unifying message and a call to action. Research means accurate, specific references (events, leaders, dates) and real examples. Analysis means the depth of the message about freedom, responsibility or the nation's future.",
+  debate:
+    "Competitive debate speech. Judge on a clear stance, evidence, logical reasoning, awareness of rebuttals and persuasive structure.",
+  other:
+    "General speech. Judge on how well the speech achieves its purpose for its audience: supporting material, insight and clear delivery.",
+};
+
+function contextBlock(occasion, topic) {
+  const key = Object.hasOwn(OCCASIONS, occasion) ? occasion : "mun";
+  const t = (topic || "").toString().slice(0, 200).trim();
+  return (
+    `OCCASION: ${key}\n` +
+    `OCCASION GUIDE: ${OCCASIONS[key]}\n` +
+    (t ? `TOPIC / AUDIENCE: ${t}\n` : "") +
+    "Judge and write for this occasion. Keep the required output format exactly.\n\n"
+  );
+}
+
+const COACH_PROMPT = `You are an experienced MUN chair and speech judge scoring a speech. The OCCASION block at the top of the input says what kind of speech it is.
 
 Score the speech on three criteria:
 
@@ -40,6 +65,7 @@ Score the speech on three criteria:
    few fillers?
 
 Rules:
+- The OCCASION GUIDE overrides the criteria descriptions above wherever they differ. The criteria names and maximum marks never change.
 - Use only the text provided. Do not reward things you cannot see.
 - Give half-marks where needed (e.g. 4.5).
 - Do not be generous. A typical competent speech scores 8-10 out of 14.
@@ -55,31 +81,13 @@ Articulation: X/3  - one line of feedback
 Total:        X/14
 Top fix: the single most important improvement`;
 
-app.post("/score", async (req, res) => {
-  const speech = (req.body.speech || "").trim();
-  if (!speech) {
-    return res.status(400).json({ error: "No speech provided." });
-  }
-  try {
-    const result = await ai.models.generateContent({
-      model: MODEL,
-      contents: "SPEECH:\n" + speech,
-      config: { systemInstruction: COACH_PROMPT, temperature: 0.2 },
-    });
-    res.json({ feedback: result.text });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Scoring failed." });
-  }
-});
-
-const IMPROVE_PROMPT = `You are an experienced MUN coach. You will receive a GSL speech and the chair's feedback on it. Rewrite the speech so it would score higher on Research, Analysis and Articulation.
+const IMPROVE_PROMPT = `You are an experienced MUN coach and speech coach. You will receive a speech (the OCCASION is given at the top) and the chair's feedback on it. Rewrite the speech so it would score higher on Research, Analysis and Articulation for that occasion.
 
 Rules:
 - Keep the speaker's own ideas, stance, country position and voice. Improve it, do not replace it.
 - NEVER invent statistics, quotes, dates or report names. Where evidence is needed, insert a bracketed placeholder such as [add a verified UN Women statistic on girls' education]. You may name a well-known treaty or resolution only if you are certain it exists and is relevant, and add "(verify)" after it.
 - Fix the chair's "Top fix" first, then other weak points.
-- Add one concrete, actionable solution if the speech has none.
+- Add one concrete, actionable solution or clear message if the speech has none.
 - Keep roughly the same length (within 20%) and a natural spoken tone. Fix grammar and run-on sentences.
 - Output only in this format, nothing else:
 
@@ -91,13 +99,13 @@ WHAT CHANGED:
 - <change 2 and why it earns marks>
 - <change 3 and why it earns marks>`;
 
-async function improveWithRetry(contents, tries = 3) {
+async function generate(systemInstruction, contents, temperature, tries = 3) {
   for (let i = 1; i <= tries; i++) {
     try {
       const result = await ai.models.generateContent({
         model: MODEL,
         contents,
-        config: { systemInstruction: IMPROVE_PROMPT, temperature: 0.4 },
+        config: { systemInstruction, temperature },
       });
       return result.text;
     } catch (err) {
@@ -107,15 +115,39 @@ async function improveWithRetry(contents, tries = 3) {
   }
 }
 
+app.post("/score", async (req, res) => {
+  const speech = (req.body.speech || "").trim();
+  if (!speech) {
+    return res.status(400).json({ error: "No speech provided." });
+  }
+  const context = contextBlock(req.body.occasion, req.body.topic);
+  const key = crypto.createHash("sha256").update(context + speech).digest("hex");
+  if (cache.has(key)) {
+    return res.json({ feedback: cache.get(key) });
+  }
+  try {
+    const feedback = await generate(COACH_PROMPT, context + "SPEECH:\n" + speech, 0);
+    if (cache.size > 500) cache.clear();
+    cache.set(key, feedback);
+    res.json({ feedback });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Scoring failed." });
+  }
+});
+
 app.post("/improve", async (req, res) => {
   const speech = (req.body.speech || "").trim();
   const feedback = (req.body.feedback || "").trim();
   if (!speech) {
     return res.status(400).json({ error: "No speech provided." });
   }
+  const context = contextBlock(req.body.occasion, req.body.topic);
   try {
-    const improved = await improveWithRetry(
-      `SPEECH:\n${speech}\n\nCHAIR FEEDBACK:\n${feedback}`
+    const improved = await generate(
+      IMPROVE_PROMPT,
+      context + `SPEECH:\n${speech}\n\nCHAIR FEEDBACK:\n${feedback}`,
+      0.4
     );
     res.json({ improved });
   } catch (err) {
